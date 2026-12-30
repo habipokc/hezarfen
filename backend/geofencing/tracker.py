@@ -33,6 +33,17 @@ class GeofenceTracker:
                 self._inside.pop(icao24, None)
         return events
 
+    def revert(self, events: Iterable[Event]) -> None:
+        """Undo `update` for events that could not be stored, so that the next batch
+        produces them again."""
+        for icao24, fence_id, kind in events:
+            if kind == EXIT:
+                self._inside.setdefault(icao24, set()).add(fence_id)
+            elif icao24 in self._inside:
+                self._inside[icao24].discard(fence_id)
+                if not self._inside[icao24]:
+                    del self._inside[icao24]
+
     def forget(self, icao24: str) -> None:
         """The aircraft timed out: we don't know where it went, so no exit event."""
         self._inside.pop(icao24, None)

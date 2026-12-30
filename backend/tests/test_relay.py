@@ -5,7 +5,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
 from django.contrib.gis.geos import Point, Polygon
-from django.db import connection
+from django.db import DatabaseError, connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -96,6 +96,30 @@ async def test_enter_is_stored_and_broadcast_once_then_exit():
     [message] = await drain(layer, channel)
     assert message["event"]["event"] == "exit"
     assert await GeofenceEvent.objects.acount() == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("close_async_db_connections")
+async def test_event_is_not_lost_when_storing_it_fails(monkeypatch):
+    await sync_to_async(fence)("LTFM", LTFM_BOX)
+    layer = get_channel_layer()
+    channel = await listen(layer)
+    relay = Relay(layer)
+    await relay.load()
+
+    def broken(events):
+        raise DatabaseError("connection lost")
+
+    with monkeypatch.context() as m:
+        m.setattr("realtime.queries.store_events", broken)
+        await relay.handle_batch(batch(record("aaaaaa", 28.75, 41.27)))
+    assert await drain(layer, channel) == []
+
+    await relay.handle_batch(batch(record("aaaaaa", 28.76, 41.28)))  # still inside
+    [message] = await drain(layer, channel)
+    assert message["event"]["event"] == "enter"
+    assert await GeofenceEvent.objects.acount() == 1
 
 
 def seed_inside_state(fence_obj):
