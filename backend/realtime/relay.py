@@ -71,6 +71,7 @@ class Relay:
         self.state.apply(records)
         if not records:
             return
+        events = []
         try:
             pairs = await db(queries.fences_containing)(records)
             if any(fence_id not in self.fence_names for _, fence_id in pairs):
@@ -82,8 +83,9 @@ class Relay:
             # stored before broadcast, so the id in the message is valid for the REST API
             rows = await db(queries.store_events)([(by_icao[i], f, e) for i, f, e in events])
         except DatabaseError as exc:
-            # the tracker is untouched or ahead of the DB only for this batch; the next
-            # batch is checked against the real fences again
+            # nothing was stored: put the tracker back, or these enters/exits would never be
+            # reported; the aircraft's next report produces them again
+            self.tracker.revert(events)
             logger.warning("geofence check skipped: %s", exc)
             return
         for row in rows:

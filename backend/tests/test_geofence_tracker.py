@@ -64,3 +64,19 @@ def test_load_restores_state_so_restart_does_not_duplicate_enter():
     t.load([(A, 1)])
     assert t.update([A], [(A, 1)]) == []
     assert t.update([A], []) == [(A, 1, EXIT)]
+
+
+def test_reverted_events_are_produced_again():
+    t = GeofenceTracker()
+    t.update([A, B], [(A, 1), (B, 1)])
+    events = t.update([A, B], [(A, 2)])
+    assert events == [(A, 1, EXIT), (A, 2, ENTER), (B, 1, EXIT)]
+    t.revert(events)
+    assert t.inside_pairs() == {(A, 1), (B, 1)}
+    assert t.update([A, B], [(A, 2)]) == events
+
+
+def test_reverting_a_first_enter_leaves_no_state():
+    t = GeofenceTracker()
+    t.revert(t.update([A], [(A, 1)]))
+    assert t.inside_pairs() == set()
